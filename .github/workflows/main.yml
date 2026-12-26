@@ -1,0 +1,23 @@
+name: Build TsMap
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Restore and Build
+        run: msbuild TsMap.sln /t:Restore,Build /p:Configuration=Release
+
+      - name: Upload TsMap.Canvas
+        uses: actions/upload-artifact@v4
+        with:
+          name: TsMap-Canvas
+          path: TsMap.Canvas/bin/Release/
