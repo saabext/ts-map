@@ -442,8 +442,103 @@ namespace TsMap
             if (exportFlags.IsActive(ExportFlags.CityList)) ExportCities(exportFlags, exportPath);
             if (exportFlags.IsActive(ExportFlags.CountryList)) ExportCountries(exportFlags, exportPath);
             if (exportFlags.IsActive(ExportFlags.OverlayList)) ExportOverlays(exportFlags, exportPath);
+            ExportRoadGraph(exportPath);
         }
 
+        public void ExportRoadGraph(string path)
+     {
+         if (!Directory.Exists(path)) return;
+
+         var nodeUidToIndex = new Dictionary<ulong, int>();
+         var nodeCoords = new List<double[]>();
+         var edges = new List<int[]>();
+
+         int GetOrAddNode(ulong uid)
+         {
+             if (nodeUidToIndex.TryGetValue(uid, out int idx)) return idx;
+             var node = GetNodeByUid(uid);
+             if (node == null) return -1;
+             idx = nodeCoords.Count;
+             nodeUidToIndex[uid] = idx;
+             nodeCoords.Add(new[] { Math.Round(node.X, 1), Math.Round(node.Z, 1) });
+             return idx;
+         }
+
+         // 1. Utak (0 = sima út, 1 = autópálya 4+ sávval)
+         foreach (var road in Roads)
+         {
+             if (!road.Valid || road.Hidden || road.IsSecret) continue;
+             int a = GetOrAddNode(road.StartNodeUid);
+             int b = GetOrAddNode(road.EndNodeUid);
+             if (a < 0 || b < 0 || a == b) continue;
+
+             double dx = nodeCoords[a][0] - nodeCoords[b][0];
+             double dz = nodeCoords[a][1] - nodeCoords[b][1];
+             int dist = Math.Max(1, (int)Math.Round(Math.Sqrt(dx * dx + dz * dz)));
+
+             int lanes = (road.RoadLook?.LanesLeft?.Count ?? 0) + (road.RoadLook?.LanesRight?.Count ?? 0);
+             int type = lanes >= 4 ? 1 : 0;
+             edges.Add(new[] { a, b, dist, type });
+         }
+
+         // 2. Kereszteződések, lehajtók, körforgalmak (2 = prefab)
+         foreach (var prefab in Prefabs)
+         {
+             if (!prefab.Valid || prefab.Hidden || prefab.IsSecret || prefab.Nodes == null || prefab.Nodes.Count < 2) continue;
+             var validIndices = new List<int>();
+             foreach (var uid in prefab.Nodes)
+             {
+                 int idx = GetOrAddNode(uid);
+                 if (idx >= 0 && !validIndices.Contains(idx)) validIndices.Add(idx);
+             }
+             for (int i = 0; i < validIndices.Count; i++)
+             {
+                 for (int j = i + 1; j < validIndices.Count; j++)
+                 {
+                     int a = validIndices[i];
+                     int b = validIndices[j];
+                     double dx = nodeCoords[a][0] - nodeCoords[b][0];
+                     double dz = nodeCoords[a][1] - nodeCoords[b][1];
+                     int dist = Math.Max(1, (int)Math.Round(Math.Sqrt(dx * dx + dz * dz)));
+                     edges.Add(new[] { a, b, dist, 2 });
+                 }
+             }
+         }
+
+         // 3. Kompok (3 = ferry)
+         int FindNearestNode(float x, float z)
+         {
+             int bestIdx = -1;
+             double bestDistSq = double.MaxValue;
+             for (int i = 0; i < nodeCoords.Count; i++)
+             {
+                 double dx = nodeCoords[i][0] - x;
+                 double dz = nodeCoords[i][1] - z;
+                 double dSq = dx * dx + dz * dz;
+                 if (dSq < bestDistSq)
+                 {
+                     bestDistSq = dSq;
+                     bestIdx = i;
+                 }
+             }
+             return bestIdx;
+         }
+
+         foreach (var ferry in _ferryConnectionLookup)
+         {
+             int a = FindNearestNode(ferry.StartPortLocation.X, ferry.StartPortLocation.Y);
+             int b = FindNearestNode(ferry.EndPortLocation.X, ferry.EndPortLocation.Y);
+             if (a < 0 || b < 0 || a == b) continue;
+
+             double dx = nodeCoords[a][0] - nodeCoords[b][0];
+             double dz = nodeCoords[a][1] - nodeCoords[b][1];
+             int dist = Math.Max(1, (int)Math.Round(Math.Sqrt(dx * dx + dz * dz)));
+             edges.Add(new[] { a, b, dist, 3 });
+         }
+
+         var graph = new { nodes = nodeCoords, edges = edges };
+         File.WriteAllText(Path.Combine(path, "RoadGraph.json"), JsonConvert.SerializeObject(graph));
+     }
         /// <summary>
         /// Creates a json file with the positions and names (w/ localizations) of all cities
         /// </summary>
