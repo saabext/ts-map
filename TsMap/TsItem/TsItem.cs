@@ -10,8 +10,8 @@ namespace TsMap.TsItem
 
         protected readonly TsSector Sector;
         public ulong Uid { get; }
-        protected ulong StartNodeUid;
-        protected ulong EndNodeUid;
+        public ulong StartNodeUid;
+        public ulong EndNodeUid;
         protected TsNode StartNode;
         protected TsNode EndNode;
 
